@@ -1,0 +1,54 @@
+import json
+from django.db import connection
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+
+
+@csrf_exempt
+def execute_sql(request):
+    """
+    Body attendu :
+    {
+        "query": "SELECT * FROM myapp_item;"
+    }
+    """
+
+    if request.method != "POST":
+        return JsonResponse({"error": "POST only"}, status=405)
+
+    try:
+        body = json.loads(request.body)
+        query = body.get("query")
+
+        if not query:
+            return JsonResponse({"error": "No SQL query provided"}, status=400)
+
+        with connection.cursor() as cursor:
+            cursor.execute(query)
+
+            # Si c'est un SELECT
+            if query.strip().lower().startswith("select"):
+                columns = [col[0] for col in cursor.description]
+                rows = cursor.fetchall()
+
+                results = [
+                    dict(zip(columns, row))
+                    for row in rows
+                ]
+
+                return JsonResponse({
+                    "type": "select",
+                    "results": results
+                })
+
+            # Sinon (INSERT / UPDATE / DELETE / etc.)
+            else:
+                return JsonResponse({
+                    "type": "write",
+                    "rows_affected": cursor.rowcount
+                })
+
+    except Exception as e:
+        return JsonResponse({
+            "error": str(e)
+        }, status=500)
